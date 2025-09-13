@@ -11,9 +11,22 @@ const connectDB = require('./config/database');
 const User = require('./models/User');
 const Expense = require('./models/Expense');
 const { authenticateToken } = require('./middleware/auth');
+const memoryStorage = require('./storage/memory');
+
+// Global variable to track database availability
+let isMongoConnected = false;
 
 // Connect to MongoDB
-connectDB();
+connectDB().then(connected => {
+  isMongoConnected = connected;
+  if (!connected) {
+    console.log('📝 Using in-memory storage for development. Data will not persist between restarts.');
+    console.log('🔗 To use persistent storage, provide a MongoDB Atlas connection string.');
+  }
+}).catch(err => {
+  console.error('Database connection failed:', err);
+  isMongoConnected = false;
+});
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -40,9 +53,14 @@ app.get('/', (req, res) => {
 // API Routes for expenses
 app.get('/api/expenses', authenticateToken, async (req, res) => {
   try {
-    const expenses = await Expense.find({ userId: req.user._id })
-      .sort({ date: -1 })
-      .limit(50);
+    let expenses;
+    if (isMongoConnected) {
+      expenses = await Expense.find({ userId: req.user._id })
+        .sort({ date: -1 })
+        .limit(50);
+    } else {
+      expenses = await memoryStorage.findExpensesByUserId(req.user._id);
+    }
     res.json(expenses);
   } catch (error) {
     console.error('Error fetching expenses:', error);
@@ -54,16 +72,23 @@ app.post('/api/expenses', authenticateToken, async (req, res) => {
   try {
     const { description, amount, category, date, paymentMethod } = req.body;
     
-    const expense = new Expense({
+    const expenseData = {
       description,
       amount: parseFloat(amount),
       category,
       date: new Date(date),
       paymentMethod,
       userId: req.user._id
-    });
+    };
     
-    await expense.save();
+    let expense;
+    if (isMongoConnected) {
+      expense = new Expense(expenseData);
+      await expense.save();
+    } else {
+      expense = await memoryStorage.createExpense(expenseData);
+    }
+    
     res.status(201).json(expense);
   } catch (error) {
     console.error('Error adding expense:', error);
@@ -75,17 +100,28 @@ app.put('/api/expenses/:id', authenticateToken, async (req, res) => {
   try {
     const { description, amount, category, date, paymentMethod } = req.body;
     
-    const expense = await Expense.findOneAndUpdate(
-      { _id: req.params.id, userId: req.user._id },
-      {
-        description,
-        amount: parseFloat(amount),
-        category,
-        date: new Date(date),
-        paymentMethod
-      },
-      { new: true }
-    );
+    const updateData = {
+      description,
+      amount: parseFloat(amount),
+      category,
+      date: new Date(date),
+      paymentMethod
+    };
+    
+    let expense;
+    if (isMongoConnected) {
+      expense = await Expense.findOneAndUpdate(
+        { _id: req.params.id, userId: req.user._id },
+        updateData,
+        { new: true }
+      );
+    } else {
+      const existingExpense = await memoryStorage.findExpenseById(req.params.id);
+      if (!existingExpense || existingExpense.userId !== req.user._id) {
+        return res.status(404).json({ message: 'Expense not found' });
+      }
+      expense = await memoryStorage.updateExpense(req.params.id, updateData);
+    }
     
     if (!expense) {
       return res.status(404).json({ message: 'Expense not found' });
@@ -100,10 +136,19 @@ app.put('/api/expenses/:id', authenticateToken, async (req, res) => {
 
 app.delete('/api/expenses/:id', authenticateToken, async (req, res) => {
   try {
-    const expense = await Expense.findOneAndDelete({
-      _id: req.params.id,
-      userId: req.user._id
-    });
+    let expense;
+    if (isMongoConnected) {
+      expense = await Expense.findOneAndDelete({
+        _id: req.params.id,
+        userId: req.user._id
+      });
+    } else {
+      const existingExpense = await memoryStorage.findExpenseById(req.params.id);
+      if (!existingExpense || existingExpense.userId !== req.user._id) {
+        return res.status(404).json({ message: 'Expense not found' });
+      }
+      expense = await memoryStorage.deleteExpense(req.params.id);
+    }
     
     if (!expense) {
       return res.status(404).json({ message: 'Expense not found' });
@@ -121,10 +166,18 @@ app.post('/api/register', async (req, res) => {
   try {
     const { username, email, password, firstName, lastName } = req.body;
     
-    // Check if user already exists
-    const existingUser = await User.findOne({
-      $or: [{ email }, { username }]
-    });
+    let existingUser;
+    if (isMongoConnected) {
+      // Check if user already exists in MongoDB
+      existingUser = await User.findOne({
+        $or: [{ email }, { username }]
+      });
+    } else {
+      // Check if user already exists in memory storage
+      const userByEmail = await memoryStorage.findUserByEmail(email);
+      const userByUsername = await memoryStorage.findUserByUsername(username);
+      existingUser = userByEmail || userByUsername;
+    }
     
     if (existingUser) {
       return res.status(400).json({ 
@@ -132,16 +185,28 @@ app.post('/api/register', async (req, res) => {
       });
     }
     
-    // Create new user
-    const user = new User({
-      username,
-      email,
-      password,
-      firstName,
-      lastName
-    });
-    
-    await user.save();
+    let user;
+    if (isMongoConnected) {
+      // Create new user in MongoDB
+      user = new User({
+        username,
+        email,
+        password,
+        firstName,
+        lastName
+      });
+      await user.save();
+    } else {
+      // Create new user in memory storage
+      const hashedPassword = await bcrypt.hash(password, 10);
+      user = await memoryStorage.createUser({
+        username,
+        email,
+        password: hashedPassword,
+        firstName,
+        lastName
+      });
+    }
     
     // Generate JWT token
     const token = jwt.sign(
@@ -171,17 +236,29 @@ app.post('/api/login', async (req, res) => {
   try {
     const { username, password } = req.body;
     
-    // Find user by username or email
-    const user = await User.findOne({
-      $or: [{ username }, { email: username }]
-    });
+    let user;
+    if (isMongoConnected) {
+      // Find user by username or email in MongoDB
+      user = await User.findOne({
+        $or: [{ username }, { email: username }]
+      });
+    } else {
+      // Find user by username or email in memory storage
+      user = await memoryStorage.findUserByCredentials(username);
+    }
     
     if (!user) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
     
     // Check password
-    const isValidPassword = await user.comparePassword(password);
+    let isValidPassword;
+    if (isMongoConnected && user.comparePassword) {
+      isValidPassword = await user.comparePassword(password);
+    } else {
+      isValidPassword = await bcrypt.compare(password, user.password);
+    }
+    
     if (!isValidPassword) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
