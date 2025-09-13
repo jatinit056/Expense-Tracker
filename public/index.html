@@ -43,6 +43,26 @@
             padding: 20px;
             text-align: center;
             border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        .user-info span {
+            font-weight: bold;
+            color: #333;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 50px;
+            color: #666;
         }
         
         .btn {
@@ -181,12 +201,14 @@
         </div>
         
         <div class="auth-section" id="authSection">
-            <button class="btn" onclick="login()">Login</button>
-            <button class="btn" onclick="logout()" style="display: none;" id="logoutBtn">Logout</button>
-            <span id="userInfo" style="margin-left: 20px;"></span>
+            <div class="user-info" id="userInfo"></div>
+            <div id="authButtons">
+                <button class="btn" onclick="goToLogin()" id="loginBtn">Login</button>
+                <button class="btn" onclick="logout()" id="logoutBtn" style="display: none;">Logout</button>
+            </div>
         </div>
         
-        <div class="expense-form">
+        <div class="expense-form" id="expenseFormContainer" style="display: none;">
             <h2>Add New Expense</h2>
             <form id="expenseForm">
                 <div class="form-row">
@@ -235,96 +257,22 @@
             </form>
         </div>
         
-        <div class="expenses-list">
+        <div class="expenses-list" id="expensesContainer" style="display: none;">
             <h2>Your Expenses</h2>
             <div id="expensesList">
                 <!-- Expenses will be loaded here -->
-                <div class="expense-item">
-                    <div class="expense-details">
-                        <h3>Sample Expense - Lunch</h3>
-                        <p>Category: Food & Dining | Date: 2025-09-13 | Payment: Credit Card</p>
-                    </div>
-                    <div class="expense-amount">$25.00</div>
-                    <div class="expense-actions">
-                        <button class="btn btn-small btn-edit">Edit</button>
-                        <button class="btn btn-small btn-delete">Delete</button>
-                    </div>
-                </div>
             </div>
         </div>
         
-        <div class="total-summary">
-            <h2>Total Expenses: $<span id="totalAmount">25.00</span></h2>
+        <div class="total-summary" id="totalSummary" style="display: none;">
+            <h2>Total Expenses: $<span id="totalAmount">0.00</span></h2>
+        </div>
+        
+        <div class="loading" id="loadingMessage" style="display: none;">
+            <h2>Loading your expenses...</h2>
         </div>
     </div>
 
-    <script>
-        // Set today's date as default
-        document.getElementById('date').value = new Date().toISOString().split('T')[0];
-        
-        // Form submission
-        document.getElementById('expenseForm').addEventListener('submit', async function(e) {
-            e.preventDefault();
-            
-            const formData = new FormData(e.target);
-            const expense = {
-                description: formData.get('description'),
-                amount: parseFloat(formData.get('amount')),
-                category: formData.get('category'),
-                date: formData.get('date'),
-                paymentMethod: formData.get('paymentMethod')
-            };
-            
-            try {
-                const response = await fetch('/api/expenses', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify(expense)
-                });
-                
-                const result = await response.json();
-                console.log('Expense added:', result);
-                
-                // Reset form
-                e.target.reset();
-                document.getElementById('date').value = new Date().toISOString().split('T')[0];
-                
-                // Reload expenses
-                loadExpenses();
-            } catch (error) {
-                console.error('Error adding expense:', error);
-                alert('Error adding expense. Please try again.');
-            }
-        });
-        
-        // Load expenses function
-        async function loadExpenses() {
-            try {
-                const response = await fetch('/api/expenses');
-                const expenses = await response.json();
-                console.log('Loaded expenses:', expenses);
-                
-                // Update UI with expenses (will be implemented when backend is ready)
-            } catch (error) {
-                console.error('Error loading expenses:', error);
-            }
-        }
-        
-        // Auth functions
-        function login() {
-            // Will be implemented with authentication
-            alert('Login functionality will be implemented with authentication');
-        }
-        
-        function logout() {
-            // Will be implemented with authentication
-            alert('Logout functionality will be implemented with authentication');
-        }
-        
-        // Load expenses on page load
-        loadExpenses();
-    </script>
+    <script src="app.js"></script>
 </body>
 </html>

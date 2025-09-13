@@ -21,6 +21,7 @@
     "jsonwebtoken": "^9.0.2",
     "memoizee": "^0.4.17",
     "mongodb": "^6.19.0",
+    "mongoose": "^8.18.1",
     "openid-client": "^6.8.0",
     "passport": "^0.7.0",
     "passport-local": "^1.0.0"
